@@ -1,0 +1,23 @@
+{
+  "name": "cellscope",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "start": "python3 server.py"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
+    "d3": "^7.9.2",
+    "fflate": "^0.8.4",
+    "jstat": "^1.9.6",
+    "lucide-react": "0.545.0",
+    "papaparse": "^5.7.2",
+    "pdfjs-dist": "5.4.624",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "read-excel-file": "^5.8.8",
+    "vite": "^7.3.8"
+  }
+}

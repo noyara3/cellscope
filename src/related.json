@@ -1,0 +1,65 @@
+[
+  {
+    "title": "Single cell and spatial sequencing define processes by which keratinocytes and fibroblasts amplify inflammatory responses in psoriasis",
+    "authors": "Ma F, Plazyo O, Billi AC et al.",
+    "journal": "Nature Communications",
+    "year": 2023,
+    "doi": "10.1038/s41467-023-39020-4",
+    "url": "https://doi.org/10.1038/s41467-023-39020-4",
+    "abstract": "This study locates IL-36 activity in the upper epidermis and links SFRP2+ fibroblasts to inflammation. Compare those cells with the WNT5A+/IL24+ population in Figure 5."
+  },
+  {
+    "title": "A longitudinal atlas of human psoriatic skin reveals the mechanisms of anti-IL-23 therapy in disrupting the type 17 inflammatory circuit",
+    "authors": "Jiang R, Blauvelt A, Shi L et al.",
+    "journal": "Immunity",
+    "year": 2026,
+    "doi": "10.1016/j.immuni.2026.05.002",
+    "url": "https://doi.org/10.1016/j.immuni.2026.05.002",
+    "abstract": "Paired biopsies taken 36 weeks after the last risankizumab dose extend the early observations in this paper. The authors examine persistent changes in skin memory T cells and signals from fibroblasts."
+  },
+  {
+    "title": "An analysis of IL-36 signature genes and individuals with IL1RL2 knockout mutations validates IL-36 as a psoriasis therapeutic target",
+    "authors": "Mahil SK, Catapano M, Di Meglio P et al.",
+    "journal": "Science Translational Medicine",
+    "year": 2017,
+    "doi": "10.1126/scitranslmed.aan2514",
+    "url": "https://doi.org/10.1126/scitranslmed.aan2514",
+    "abstract": "Francesca Capon and colleagues linked IL-36 activity to plaque psoriasis using gene expression and human genetic data. This helps explain why IL36G appears in the keratinocyte analysis."
+  },
+  {
+    "title": "Mutations in IL36RN/IL1F5 Are Associated with the Severe Episodic Inflammatory Skin Disease Known as Generalized Pustular Psoriasis",
+    "authors": "Onoufriadis A, Simpson MA, Pink AE et al.",
+    "journal": "The American Journal of Human Genetics",
+    "year": 2011,
+    "doi": "10.1016/j.ajhg.2011.07.022",
+    "url": "https://doi.org/10.1016/j.ajhg.2011.07.022",
+    "abstract": "This genetic study co-authored by Francesca Capon linked loss of IL36RN function to generalized pustular psoriasis. It provides context for the IL-36 pathway in a different form of psoriasis."
+  },
+  {
+    "title": "Spatial transcriptomics stratifies psoriatic disease severity by emergent cellular ecosystems",
+    "authors": "Castillo RL, Sidhu I, Dolgalev I et al.",
+    "journal": "Science Immunology",
+    "year": 2023,
+    "doi": "10.1126/sciimmunol.abq7991",
+    "url": "https://doi.org/10.1126/sciimmunol.abq7991",
+    "abstract": "This study mapped skin regions associated with disease severity. Francis and colleagues reused the spatial data to locate WNT5A+/COMP+ spots in Supplementary Figure 6."
+  },
+  {
+    "title": "Single-cell analysis of human skin identifies CD14+ type 3 dendritic cells co-producing IL1B and IL23A in psoriasis",
+    "authors": "Nakamizo S, Dutertre C-A, Khalilnezhad A et al.",
+    "journal": "Journal of Experimental Medicine",
+    "year": 2021,
+    "doi": "10.1084/jem.20202345",
+    "url": "https://doi.org/10.1084/jem.20202345",
+    "abstract": "Single-cell profiling identified dendritic cells that express both IL1B and IL23A in psoriasis lesions. Compare these DC3 cells with the myeloid clusters in Figure 3."
+  },
+  {
+    "title": "Developmental cell programs are co-opted in inflammatory skin disease",
+    "authors": "Reynolds G, Vegh P, Fletcher J et al.",
+    "journal": "Science",
+    "year": 2021,
+    "doi": "10.1126/science.aba6500",
+    "url": "https://doi.org/10.1126/science.aba6500",
+    "abstract": "This skin atlas compares developing, healthy and inflamed tissue. It provides a reference for distinguishing cell types shared across psoriasis and eczema."
+  }
+]
