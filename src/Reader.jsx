@@ -598,9 +598,28 @@ export function Reader(props) {
                   </p>
                 </>
               ) : (
-                <p>
-                  {num(d.rows.length)} rows · {num(d.fields.length)} columns
-                </p>
+                <>
+                  <p>
+                    {num(d.rows.length)} rows · {num(d.fields.length)} columns
+                    {d.qc ? ' · QC columns detected (optional cutoff in Filters)' : ''}
+                  </p>
+                  {d.schema?.some((s) => s.ambiguous || s.overridden) && (
+                    <p className="note">
+                      Column types:{' '}
+                      {d.schema
+                        .filter((s) => s.ambiguous || s.overridden)
+                        .map(
+                          (s) =>
+                            s.field +
+                            ' (' +
+                            (s.overridden ? 'set to ' + s.type : s.reason) +
+                            ')',
+                        )
+                        .join('; ')}
+                      .
+                    </p>
+                  )}
+                </>
               )}
               {d.id === 'data' && (
                 <p>
@@ -691,12 +710,16 @@ export function Reader(props) {
           </Fold>
           <Fold name="Import and export">
             <p>
-              Table uploads accept one header row, including a selected Excel sheet. Use numeric
-              values for measures and up to 100 distinct values for categories. The local edition
-              processes matching human 10x files with Seurat. Closing its server removes the
-              temporary analysis directory. Export results early. Temporary files may expire after
-              four hours of inactivity or when more samples are imported. Download the cell table to
-              save the embedding and selected markers.
+              Table uploads accept one header row, including a selected Excel sheet. Identifier
+              columns keep exact text, and ambiguous column assumptions can be reviewed before
+              import. Custom tables display all observations with valid plot coordinates until you
+              enable QC or feature filters; when a QC cutoff is active, rows with missing QC values
+              are excluded rather than treated as passing. Use numeric values for measures and up to
+              100 distinct values for categories. The local edition processes matching human 10x
+              files with Seurat. Closing its server removes the temporary analysis directory. Export
+              results early. Temporary files may expire after four hours of inactivity or when more
+              samples are imported. Download the cell table to save the embedding and selected
+              markers.
             </p>
             <p>
               Paper imports extract text, topics and caption previews locally. Scanned PDFs need

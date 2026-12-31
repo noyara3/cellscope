@@ -113,7 +113,7 @@ for (i in seq_along(files)) {
   if (i %% 4L == 0L) status(81L+floor(18*i/length(files)),"Indexing all detected genes")
 }
 write_json(list(genes=geneNames,cells=ncol(logMatrix),chunkSize=k,files=I(files),
-  zeroGenes=zeroNames,features=nrow(logMatrix),rawBarcodes=raw_dims[2L],
+  zeroGenes=I(zeroNames),features=nrow(logMatrix),rawBarcodes=raw_dims[2L],
   rawFeatures=raw_dims[1L],rnaFeatures=sum(rna),nonRnaFeatures=sum(!rna),includeTags=includeTags,
   qcRows=nrow(meta),minGenes=minGenes,maxGenes=maxGenes,maxMitoPercent=mtLimit,resolution=resolution,
   assay="RNA",layer="data",normalization="ln(1 + 10000 * feature UMI / total cell UMI)",

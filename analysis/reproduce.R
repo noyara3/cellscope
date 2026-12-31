@@ -84,7 +84,7 @@ for (i in seq_along(files)) {
   if (i %% 10L == 0L) message(i," / ",length(files)," chunks written")
 }
 write_json(list(genes=geneNames,cells=ncol(logMatrix),chunkSize=k,files=I(files),
-  zeroGenes=zeroNames,features=raw_dims[1L],rawBarcodes=raw_dims[2L],
+  zeroGenes=I(zeroNames),features=raw_dims[1L],rawBarcodes=raw_dims[2L],
   rawFeatures=raw_dims[1L],rnaFeatures=sum(rna),nonRnaFeatures=sum(!rna),includeTags=TRUE,
   qcRows=nrow(meta),minGenes=300L,maxGenes=4000L,maxMitoPercent=20L,resolution=0.4,
   assay="RNA",layer="data",normalization="ln(1 + 10000 * feature UMI / total cell UMI)",

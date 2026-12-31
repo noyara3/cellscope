@@ -1,9 +1,36 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import * as d3 from 'd3'
-import { palettes, gradients, disp, num, tidy, saveFile, summary } from './data'
+import {
+  palettes,
+  gradients,
+  disp,
+  num,
+  tidy,
+  saveFile,
+  summary,
+  ellipsize,
+  layoutLegend,
+  wrapTitle,
+} from './data'
 
 const font = 'Inter Variable, Arial, sans-serif',
   ink = '#161d27'
+function textWidth(text, size) {
+  let w = 0
+  for (const ch of String(text ?? '')) {
+    if (ch === 'W' || ch === 'M') w += 0.98
+    else if (ch === '…') w += 0.95
+    else if (ch === 'I' || ch === 'J') w += 0.38
+    else if (ch >= 'A' && ch <= 'Z') w += 0.74
+    else if (ch === 'w' || ch === 'm') w += 0.85
+    else if ('iljftr'.includes(ch)) w += 0.35
+    else if (ch >= 'a' && ch <= 'z') w += 0.58
+    else if (ch >= '0' && ch <= '9') w += 0.6
+    else if (" .,:;'\"|!()[]-/".includes(ch)) w += 0.34
+    else w += 0.68
+  }
+  return w * size
+}
 function label(s, x, y, t, size = 13, anchor = 'middle', color = ink, weight = 450) {
   return s
     .append('text')
@@ -94,6 +121,7 @@ export function saveChart(kind, filename) {
     canvas.toBlob((b) => saveFile(filename + '.png', b, 'image/png'), 'image/png')
     URL.revokeObjectURL(url)
   }
+  img.onerror = () => URL.revokeObjectURL(url)
   img.src = url
 }
 export function Chart({ view: v, c, p, controls }) {
@@ -102,10 +130,14 @@ export function Chart({ view: v, c, p, controls }) {
     tt = useRef(null)
   const [dim, setDim] = useState([0, 0])
   useLayoutEffect(() => {
+    const el = holder.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    if (rect.width && rect.height) setDim([Math.round(rect.width), Math.round(rect.height)])
     const ro = new ResizeObserver(([e]) =>
       setDim([Math.round(e.contentRect.width), Math.round(e.contentRect.height)]),
     )
-    ro.observe(holder.current)
+    ro.observe(el)
     return () => ro.disconnect()
   }, [])
   const [width, height] = dim
@@ -117,9 +149,8 @@ export function Chart({ view: v, c, p, controls }) {
     s.property('__zoom', d3.zoomIdentity)
     const W = Math.max(344, width),
       H = Math.max(350, height),
-      compact = W < 520
-    s.attr('viewBox', [0, 0, W, H]).attr('font-family', font).attr('fill', ink)
-    s.append('rect').attr('width', W).attr('height', H).attr('fill', 'white')
+      compact = W < 520,
+      fs = compact ? 10.5 : Math.min(17, Math.max(13, W / 49))
     const paper = c.type === 'paper',
       qc = c.type === 'qc',
       dots = c.type === 'dots',
@@ -132,6 +163,7 @@ export function Chart({ view: v, c, p, controls }) {
     const title =
       c.title ||
       (qc ? (c.reference ? 'Psoriasis Skin – Cell Quality' : 'Cell quality') : paper ? p.title : '')
+    const titleLayout = wrapTitle(title, W - 24, 18)
     const legend =
       !continuous &&
       c.legend &&
@@ -139,14 +171,13 @@ export function Chart({ view: v, c, p, controls }) {
       style !== 'rank' &&
       !(paper && (style === 'bar' || style === 'box'))
     const legendNames = paper ? v.series.map((s) => s.name) : v.groups.map((g) => g.name)
-    const legendWidth = Math.max(46, ...legendNames.map((n) => n.length * (compact ? 5.9 : 7) + 28))
-    const columns = Math.max(1, Math.floor((W - 20) / legendWidth)),
-      legendRows = legend ? Math.ceil(legendNames.length / columns) : 0
+    const legendLayout = legend ? layoutLegend(legendNames, W, compact) : { items: [], rows: 0, rowH: 20, fs: 11 }
+    const legendH = legend && legendLayout.rows ? legendLayout.rows * legendLayout.rowH + 10 : 0
     const rotate = dots
       ? c.markers.length > 4
       : !scatter &&
         style !== 'rank' &&
-        v.groups.some((g) => g.name.length > Math.max(7, (W - 100) / v.groups.length / 7))
+        v.groups.some((g) => g.name.length > Math.max(7, (W - 100) / Math.max(1, v.groups.length) / 7))
     const xlab = scatter
       ? disp(v.x)
       : dots
@@ -170,31 +201,75 @@ export function Chart({ view: v, c, p, controls }) {
                 median: 'Median · ' + disp(c.measure),
               }[c.stat]
             : disp(c.measure)
-    const left = c.axis
-        ? dots && v.groups.some((z) => z.name.length >= 5)
-          ? compact
-            ? 103
-            : 138
-          : compact
-            ? 53
-            : 72
-        : 15,
-      top = (title ? 48 : 18) + (continuous || dots ? 32 : 0),
-      right = compact ? 15 : 28
-    const bottom = (c.axis ? (rotate ? 106 : xlab ? 61 : 43) : 14) + Math.min(legendRows, 7) * 20
+    const yMaxChars = compact ? 13 : 17
+    const longDotsY = dots && v.groups.some((z) => z.name.length >= 5)
+    const yTickFs = longDotsY ? Math.min(fs, compact ? 10.5 : 12.5) : fs
+    const maxYTickPx =
+      dots && c.axis
+        ? v.groups.reduce((m, z) => Math.max(m, textWidth(ellipsize(z.name, yMaxChars), yTickFs)), 0)
+        : 0
+    const rotFs = Math.min(fs, 11)
+    const sin42 = Math.sin((42 * Math.PI) / 180),
+      cos42 = Math.cos((42 * Math.PI) / 180)
+    const xTicks =
+      c.axis && rotate
+        ? (dots ? c.markers : v.groups.map((z) => z.name)).map((k) => ellipsize(k, 19))
+        : []
+    const maxXTickPx = xTicks.reduce((m, t) => Math.max(m, textWidth(t, rotFs)), 0)
+    const rotDrop =
+      c.axis && rotate
+        ? Math.ceil((maxXTickPx + 0.5 * rotFs) * sin42 + (12 + 0.65 * rotFs) * cos42 + 4)
+        : 0
+    const baseLeft = compact ? 53 : 72
+    const right = compact ? 15 : 28
+    let left = c.axis
+      ? dots
+        ? Math.max(baseLeft, Math.ceil(maxYTickPx + (compact ? 38 : 48)))
+        : baseLeft
+      : 15
+    if (c.axis && rotate && xTicks.length) {
+      const n = xTicks.length
+      const pad = dots ? 0.6 : 0.625
+      const denom = n + (dots ? 0.2 : 0.25)
+      for (let i = 0; i < n; i++) {
+        const alpha = (pad + i) / denom
+        if (alpha >= 0.8) break
+        const reach =
+          (textWidth(xTicks[i], rotFs) + 0.5 * rotFs) * cos42 - (12 - 0.4 * rotFs) * sin42
+        const need = Math.ceil((reach + 6 - alpha * (W - right)) / (1 - alpha))
+        if (need > left) left = need
+      }
+    }
+    if (c.axis)
+      left = Math.min(left, Math.max(baseLeft, Math.min(Math.floor(W * 0.5), W - right - 120)))
+    const top =
+      (titleLayout.lines.length ? 30 + titleLayout.lines.length * 18 : 18) +
+      (continuous || dots ? 32 : 0)
+    const xlabOffset = rotate ? rotDrop + 8 + Math.round((fs + 1) * 0.85) : 49
+    const axisBottom = c.axis
+      ? rotate
+        ? xlab
+          ? xlabOffset + 12
+          : rotDrop + 10
+        : xlab
+          ? 61
+          : 43
+      : 14
+    const bottom = axisBottom + legendH
+    const minPlotH = compact ? 140 : 180
+    const totalH = Math.max(H, top + minPlotH + bottom)
     const w = W - left - right,
-      h = Math.max(80, H - top - bottom)
-    if (title)
-      label(
-        s,
-        W / 2,
-        27,
-        title,
-        Math.min(18, Math.max(10, (W - 22) / (0.58 * title.length))),
-        'middle',
-        ink,
-        650,
+      h = Math.max(80, totalH - top - bottom)
+    svg.current.style.height = totalH > H * 1.35 ? totalH + 'px' : '100%'
+    s.attr('viewBox', [0, 0, W, totalH]).attr('font-family', font).attr('fill', ink)
+    s.append('rect').attr('width', W).attr('height', totalH).attr('fill', 'white')
+    if (titleLayout.lines.length) {
+      const tGroup = s.append('g')
+      tGroup.append('title').text(title)
+      titleLayout.lines.forEach((line, idx) =>
+        label(tGroup, W / 2, 24 + idx * 18, line, titleLayout.size, 'middle', ink, 650),
       )
+    }
     const g = s.append('g').attr('transform', 'translate(' + left + ',' + top + ')')
     s.append('defs')
       .append('clipPath')
@@ -207,7 +282,6 @@ export function Chart({ view: v, c, p, controls }) {
       data = body.append('g')
     const gx = g.append('g').attr('transform', 'translate(0,' + h + ')'),
       gy = g.append('g')
-    const fs = compact ? 10.5 : Math.min(17, Math.max(13, W / 49))
     function axes(x, y) {
       if (!c.axis) return
       const step = Math.max(1, Math.ceil(x.domain().length / (w / (rotate ? 19 : 43))))
@@ -219,9 +293,14 @@ export function Chart({ view: v, c, p, controls }) {
         .tickSizeOuter(0)
       if (x.bandwidth)
         ax.tickValues(x.domain().filter((_, i) => i % step === 0)).tickFormat((k) =>
-          k.length > 19 ? k.slice(0, 18) + '…' : k,
+          // Upright labels are only used when every name fits its band.
+          rotate ? ellipsize(k, 19) : k,
         )
       gx.call(ax)
+      if (x.bandwidth)
+        gx.selectAll('.tick text').each(function (d) {
+          d3.select(this).append('title').text(String(d))
+        })
       gy.call(
         d3
           .axisLeft(y)
@@ -234,18 +313,23 @@ export function Chart({ view: v, c, p, controls }) {
                     : Math.abs(d) >= 1e5 || (Math.abs(d) > 0 && Math.abs(d) < 0.001)
                       ? d.toExponential(1)
                       : d3.format(',.4~f')(d)
-              : (d) => String(d).slice(0, 13),
+              : (d) => ellipsize(d, yMaxChars),
           )
           .tickSize(5)
           .tickPadding(7)
           .tickSizeOuter(0),
       )
+      if (!y.ticks)
+        gy.selectAll('.tick text').each(function (d) {
+          d3.select(this).append('title').text(String(d))
+        })
       for (const a of [gx, gy])
         a.attr('font-size', fs)
           .attr('color', ink)
           .attr('font-family', font)
           .selectAll('path,line')
           .attr('stroke-width', 1.1)
+      if (!y.ticks) gy.selectAll('text').attr('font-size', yTickFs)
       if (style === 'rank') gx.selectAll('text').attr('font-size', fs)
       if (rotate)
         gx.selectAll('text')
@@ -253,7 +337,7 @@ export function Chart({ view: v, c, p, controls }) {
           .attr('text-anchor', 'end')
           .attr('dx', '-.5em')
           .attr('dy', '.4em')
-          .attr('font-size', Math.min(fs, 11))
+          .attr('font-size', rotFs)
       if (c.grid && y.ticks)
         grid
           .selectAll('line')
@@ -265,25 +349,30 @@ export function Chart({ view: v, c, p, controls }) {
           .attr('stroke', '#e9edf0')
     }
     if (c.axis) {
-      label(g, w / 2, h + (rotate ? 99 : 49), xlab, fs + 1)
+      if (xlab) label(g, w / 2, h + xlabOffset, xlab, fs + 1)
       label(g, 0, 0, ylab, fs + 1).attr(
         'transform',
         'translate(' + (compact ? 13 - left : 20 - left) + ',' + h / 2 + ') rotate(-90)',
       )
     }
-    if (legend) {
-      legendNames.slice(0, 7 * columns).forEach((n, i) => {
-        const x = 15 + (i % columns) * legendWidth,
-          y = H - (Math.min(legendRows, 7) - 1 - Math.floor(i / columns)) * 20 - 13
-        point(s, x + 4, y - 4, 4.5, color(n))
-        label(s, x + 15, y, n, compact ? 10 : 11.5, 'start')
-      })
+    if (legend && legendLayout.items.length) {
+      const legendTop = top + h + axisBottom + 14
+      const lg = s.append('g').attr('class', 'chart-legend')
+      for (const item of legendLayout.items) {
+        const y = legendTop + item.row * legendLayout.rowH
+        const entry = lg.append('g')
+        if (item.text !== item.name) entry.append('title').text(item.name)
+        point(entry, item.x + 4, y - 4, 4.5, color(item.name))
+        label(entry, item.x + 15, y, item.text, legendLayout.fs, 'start')
+      }
     }
     function gradient(key, max, min = 0) {
       const scale = d3.scaleSequential([min, max === min ? min + 1 : max], gradients[c.gradient])
       const x0 = compact ? W - 115 : W - 170,
         bar = compact ? 60 : 100,
-        t = top - 22
+        t = top - 22,
+        lx = compact ? 8 : Math.min(left, Math.max(16, x0 - 260)),
+        labelSize = compact ? 10 : 12
       for (let i = 0; i < bar; i++)
         s.append('rect')
           .attr('x', x0 + i)
@@ -291,14 +380,23 @@ export function Chart({ view: v, c, p, controls }) {
           .attr('width', 1.2)
           .attr('height', 10)
           .attr('fill', scale(min + ((max - min) * i) / bar))
-      label(s, compact ? 8 : left, t, key, compact ? 10 : 12, 'start', ink, 550)
+      const maxChars = Math.max(8, Math.floor((x0 - lx - 38) / (labelSize * 0.6)))
+      const shortKey = ellipsize(key, maxChars)
+      const cap = label(s, lx, t, shortKey, labelSize, 'start', ink, 550)
+      if (shortKey !== key) cap.append('title').text(key)
       label(s, x0 - 7, t, tidy(min), 11, 'end')
       label(s, x0 + bar + 6, t, tidy(max), 11, 'start')
       return scale
     }
     controls.current = null
     if (!v.rows.length || (dots && !c.markers.length)) {
-      label(s, W / 2, H / 2, 'Select data to show this plot', 14)
+      const emptyMsg =
+        dots && !c.markers.length
+          ? 'Select at least one marker to show this plot'
+          : v.scope?.excludedTotal > 0
+            ? 'No observations match the current filters or selection'
+            : 'Select data to show this plot'
+      label(s, W / 2, totalH / 2, emptyMsg, compact ? 12 : 14)
       return
     }
     if (scatter) {
@@ -336,12 +434,13 @@ export function Chart({ view: v, c, p, controls }) {
         for (const z of v.groups) {
           const a = d3.median(z.rows, (d) => x(d[v.x])),
             b = d3.median(z.rows, (d) => y(d[v.y]))
+          const shortName = ellipsize(z.name, 22)
           label(
             data,
             a,
             b + 4,
-            z.name,
-            compact ? 11 : Math.min(W > 780 ? 19 : 16, 200 / z.name.length),
+            shortName,
+            compact ? 11 : Math.max(10, Math.min(W > 780 ? 19 : 16, 200 / Math.max(1, shortName.length))),
             'middle',
             '#101623',
             650,
@@ -388,9 +487,11 @@ export function Chart({ view: v, c, p, controls }) {
           node.hidden = true
           return
         }
+        const idKey = v.idField || 'barcode'
+        const idVal = d[idKey] != null ? String(d[idKey]) : ''
         node.hidden = false
         node.textContent = [
-          d.barcode,
+          idVal,
           c.group !== '@' && !qc ? disp(c.group) + ' ' + v.getGroup(d) : qc ? v.getGroup(d) : '',
           disp(v.x) + '  ' + tidy(d[v.x]),
           disp(v.y) + '  ' + tidy(d[v.y]),
@@ -398,20 +499,18 @@ export function Chart({ view: v, c, p, controls }) {
         ]
           .filter(Boolean)
           .join('\n')
+        const rect = holder.current.getBoundingClientRect()
         node.style.left =
           Math.max(
             4,
-            Math.min(
-              width - node.offsetWidth - 5,
-              e.clientX - holder.current.getBoundingClientRect().left + 14,
-            ),
+            Math.min(width - node.offsetWidth - 5, e.clientX - rect.left + 14),
           ) + 'px'
         node.style.top =
           Math.max(
             4,
             Math.min(
-              height - node.offsetHeight - 5,
-              e.clientY - holder.current.getBoundingClientRect().top + 10,
+              holder.current.scrollHeight - node.offsetHeight - 5,
+              e.clientY - rect.top + holder.current.scrollTop + 10,
             ),
           ) + 'px'
       }).on('pointerleave.tip', () => (tt.current.hidden = true))
@@ -501,7 +600,7 @@ export function Chart({ view: v, c, p, controls }) {
       )
       .filter(Number.isFinite)
     if (!ys.length) {
-      label(s, W / 2, H / 2, 'No numeric values for this selection', 14)
+      label(s, W / 2, totalH / 2, 'No numeric values for this selection', compact ? 12 : 14)
       return
     }
     const [low, high] = extent(ys)
@@ -509,7 +608,7 @@ export function Chart({ view: v, c, p, controls }) {
     const y = log
       ? d3
           .scaleLog()
-          .domain([0.1, d3.max(ys)])
+          .domain([0.1, Math.max(1, d3.max(ys))])
           .range([h, 0])
           .nice()
       : d3.scaleLinear([d3.min(ys) >= 0 ? 0 : low, Math.max(high, 0)], [h, 0]).nice()
@@ -570,12 +669,13 @@ export function Chart({ view: v, c, p, controls }) {
           continue
         }
         if (!Number.isFinite(a.v)) continue
+        const barVal = log ? Math.max(a.v, bottomY) : a.v
         data
           .append('rect')
           .attr('x', pos - bw / 2)
-          .attr('y', y(Math.max(a.v, bottomY)))
+          .attr('y', y(Math.max(barVal, bottomY)))
           .attr('width', bw)
-          .attr('height', Math.abs(y(bottomY) - y(a.v)))
+          .attr('height', Math.abs(y(bottomY) - y(barVal)))
           .attr('fill', col)
           .attr('opacity', paper ? 0.65 : c.opacity)
           .append('title')
@@ -587,7 +687,7 @@ export function Chart({ view: v, c, p, controls }) {
               pos,
               y(log ? Math.max(bottomY, a.v - a.SD) : a.v - a.SD),
               pos,
-              y(a.v + a.SD),
+              y(log ? Math.max(bottomY, a.v + a.SD) : a.v + a.SD),
             )
             for (const e of [1, -1])
               if (!log || a.v + e * a.SD >= bottomY)
@@ -598,19 +698,19 @@ export function Chart({ view: v, c, p, controls }) {
               point(
                 data,
                 pos + (((j * 0.618) % 1) - 0.5) * bw * 0.55,
-                y(q),
+                y(log ? Math.max(bottomY, q) : q),
                 3 * c.size,
                 ink,
                 a.name + ' · ' + tidy(q),
               ).attr('opacity', 0.7),
             )
-        } else if (c.labels)
+        } else if (c.labels && x.bandwidth() >= 20)
           label(
             g,
             pos,
-            y(a.v) + (a.v < 0 ? 15 : -7),
+            y(barVal) + (barVal < 0 ? 15 : -7),
             tidy(+a.v.toFixed(2)),
-            Math.min(12, w / values.length / 3.5),
+            Math.max(9, Math.min(12, w / values.length / 3.5)),
           )
       }
   }, [v, c, p, width, height])

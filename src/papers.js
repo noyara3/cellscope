@@ -167,7 +167,7 @@ function getCaptions(pages) {
 }
 
 function getAbstract(text, lead) {
-  const start = /(?:^|\n)\s*(?:#{1,6}\s*)?(?:abstract|summary)\b[ \t:.\-—]*/i.exec(text)
+  const start = /(?:^|\n)\s*(?:#{1,6}\s*)?(?:abstract\b|summary(?=[ \t]*(?:[:.\-—\n]|$)))[ \t:.\-—]*/i.exec(text)
   if (!start) return lead || ''
   const body = text.slice(start.index + start[0].length).trim()
   const section = body.search(
@@ -237,9 +237,9 @@ const vocabulary = {
     'microglia',
   ],
   'Cytokines and chemokines': [
-    '(?:IL|interleukin)[ -]?\\d{1,2}[abcefgαβγ]?',
+    '(?:IL|interleukin)[ -]?\\d{1,2}(?:[abcefgαβγ]|[- ]?(?:alpha|beta|gamma))?',
     'TNF(?:[- ]?(?:alpha|α))?',
-    'IFN[- ]?(?:alpha|beta|gamma|[αβγ])?',
+    'IFN(?:[- ]?(?:alpha|beta|gamma|[αβγ]))?',
     'C(?:X3?)?CL\\d+',
     'TGF[- ]?(?:beta|β)\\d?',
   ],
@@ -335,12 +335,15 @@ function getTopics(title, abstract, body) {
   const rank = (a, b) => b.score - a.score
   for (const [name, patterns] of Object.entries(vocabulary)) {
     const matches = new Map()
-    const rx = new RegExp('\\b(?:' + patterns.join('|') + ')\\b', 'gi')
+    const rx = new RegExp('\\b(?:' + patterns.join('|') + ')(?![\\wα-ω])', 'gi')
     for (const hit of source.matchAll(rx)) {
       const key = hit[0]
         .toLowerCase()
         .replace(/^interleukin/, 'il')
         .replace(/[- ]/g, '')
+        .replace(/^(il\d+|tnf|ifn|tgf)(alpha|beta|gamma)/, (_, base, greek) =>
+          base + { alpha: 'α', beta: 'β', gamma: 'γ' }[greek],
+        )
         .replace(/(cell|blast|cyte|phage)s$/, '$1')
       if (!matches.has(key)) matches.set(key, { name: hit[0], index: hit.index, n: 0 })
       matches.get(key).n++

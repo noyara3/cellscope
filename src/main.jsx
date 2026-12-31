@@ -35,6 +35,7 @@ import {
   study,
   geo,
   num,
+  disp,
   subset,
   types,
   defaults,
@@ -96,15 +97,37 @@ function App() {
     [load, L] = useState('Loading P4 cell data…')
   const controls = useRef(null),
     active = useRef(),
+    activePaper = useRef(study.id),
+    activeType = useRef(defaults().type),
     lastGene = useRef(0),
+    geneAbort = useRef(null),
     hold = useRef(''),
-    toastTimer = useRef()
+    toastTimer = useRef(),
+    paperBtn = useRef(null),
+    exportBtn = useRef(null),
+    closeNavBtn = useRef(null),
+    openNavBtn = useRef(null)
   active.current = ds
+  activePaper.current = paper.id
+  activeType.current = c.type
   const notify = (t) => {
     N(t)
     clearTimeout(toastTimer.current)
     toastTimer.current = setTimeout(() => N(''), 5000)
   }
+  const cancelGene = () => {
+    lastGene.current++
+    if (geneAbort.current) {
+      geneAbort.current.abort()
+      geneAbort.current = null
+    }
+    N((cur) => (cur.startsWith('Loading ') ? '' : cur))
+  }
+  const mergeGene = (d, g) => ({
+    ...d,
+    fields: d.fields.includes(g) ? d.fields : [...d.fields, g],
+    numbers: d.numbers.includes(g) ? d.numbers : [...d.numbers, g],
+  })
   const built = paper.id === 'study',
     studio = page === 'Figure studio',
     pub = c.type === 'paper',
@@ -126,15 +149,20 @@ function App() {
     MenuState('')
     Full(false)
     if (to === 'Import files') I('Table')
-    else Page(to)
+    else {
+      cancelGene()
+      Page(to)
+    }
   }
   const choose = (d, changes = {}) => {
+    cancelGene()
     D(d)
     C({ ...defaults(d), ...changes })
     M('Plot')
     go('Figure studio')
   }
   const onPanel = (id) => {
+    cancelGene()
     const next = panels.find((f) => f.id === id)
     update({
       panel: id,
@@ -161,6 +189,7 @@ function App() {
     M('Plot')
   }
   const changeType = (type) => {
+    cancelGene()
     if (type === 'paper') return onPanel(c.panel)
     const base = defaults(ds)
     C({
@@ -173,10 +202,23 @@ function App() {
             group: c.group,
             lo: c.lo,
             hi: c.hi,
-            mt: Math.min(c.mt, ds?.meta?.maxMitoPercent ?? 100),
+            qcFilter: ds?.meta ? true : c.qcFilter,
+            mt: ds?.meta && type !== 'qc' ? Math.min(c.mt, ds.meta.maxMitoPercent) : c.mt,
             measure: c.measure,
             markers: c.markers,
             gene: c.gene,
+            x: c.x,
+            y: c.y,
+            umapX: c.umapX,
+            umapY: c.umapY,
+            qcX: c.qcX,
+            qcY: c.qcY,
+            labels: c.labels,
+            axis: c.axis,
+            legend: c.legend,
+            grid: c.grid,
+            opacity: c.opacity,
+            size: c.size,
             columns: c.columns,
             filter: c.filter,
             min: c.min,
@@ -187,7 +229,22 @@ function App() {
       type,
     })
   }
+  const clearFilters = () => {
+    if (pub) return update({ hidden: [], exclude: [] })
+    const base = defaults(ds)
+    update({
+      hidden: [],
+      filter: '',
+      min: '',
+      max: '',
+      qcFilter: base.qcFilter,
+      mt: ds?.meta ? base.mt : c.mt,
+      lo: base.lo,
+      hi: base.hi,
+    })
+  }
   const reset = () => {
+    cancelGene()
     C({
       ...defaults(ds),
       type: c.type,
@@ -203,6 +260,7 @@ function App() {
     controls.current?.(0)
   }
   const onPaper = (item) => {
+    cancelGene()
     if (!papers.some((x) => x.id === item.id)) Papers((a) => [...a, item])
     Paper(item)
     choose(allData.find((d) => d.paper === item.id))
@@ -210,56 +268,88 @@ function App() {
     I('')
   }
   async function gene(g, k) {
+    if (!ds) return
+    cancelGene()
     const id = ++lastGene.current
+    const ac = new AbortController()
+    geneAbort.current = ac
+    const target = ds
     try {
-      if (!ds.numbers.includes(g)) N('Loading ' + g + '…')
-      const next = await addGene(ds, g)
-      if (active.current !== ds || id !== lastGene.current) return
-      N('')
-      D(next)
-      All((a) => a.map((d) => (d === ds ? next : d)))
-      update({
+      if (!target.numbers.includes(g)) {
+        clearTimeout(toastTimer.current)
+        N('Loading ' + g + '…')
+      }
+      const next = await addGene(target, g, { signal: ac.signal })
+      if (active.current?.id !== target.id || id !== lastGene.current) return
+      geneAbort.current = null
+      N((cur) => (cur.startsWith('Loading ') ? '' : cur))
+      D((cur) => (cur?.id === target.id ? mergeGene(cur, g) : cur))
+      All((a) => a.map((d) => (d.id === target.id ? mergeGene(d, g) : d)))
+      C((s) => ({
+        ...s,
         ...(['gene', 'measure', 'markers'].includes(k)
-          ? { columns: [...new Set([...c.columns, g])] }
+          ? { columns: [...new Set([...s.columns, g])] }
           : {}),
         ...(k === 'gene' ? { measure: g } : {}),
-        [k]: ['markers', 'columns'].includes(k) ? [...new Set([...c[k], g])] : g,
-      })
+        [k]: ['markers', 'columns'].includes(k) ? [...new Set([...s[k], g])] : g,
+      }))
     } catch (e) {
+      if (e?.name === 'AbortError' || id !== lastGene.current || active.current?.id !== target.id)
+        return
+      geneAbort.current = null
       notify(e.message)
     }
   }
   async function selectGene(g) {
     const orig = allData.find((d) => d.id === 'data')
-    if (Array.isArray(g)) {
-      try {
-        const markerIDs = g.filter((x) => orig.genes.includes(x))
-        let next = orig
-        for (const name of markerIDs) next = await addGene(next, name)
-        All((a) => a.map((d) => (d === orig ? next : d)))
-        choose(next, {
-          type: 'dots',
-          markers: markerIDs,
-          columns: [...next.fields.slice(0, 7), ...markerIDs],
-          measure: markerIDs[0],
-          gradient: 'Reds',
-        })
-      } catch (e) {
-        notify(e.message)
-      }
+    if (!orig) {
+      notify('P4 cell data is still loading. Try again in a moment.')
       return
     }
+    cancelGene()
+    const id = ++lastGene.current
+    const ac = new AbortController()
+    geneAbort.current = ac
+    const listNames = Array.isArray(g) ? g.filter((x) => orig.genes.includes(x)) : [g]
+    const needsLoad = listNames.some((x) => !orig.numbers.includes(x))
     try {
-      const next = await addGene(orig, g)
-      All((a) => a.map((d) => (d === orig ? next : d)))
-      choose(next, {
-        gene: g,
-        color: 'gene',
-        measure: g,
-        labels: false,
-        columns: [...orig.fields.slice(0, 7), g],
-      })
+      if (needsLoad) {
+        clearTimeout(toastTimer.current)
+        N('Loading ' + (Array.isArray(g) ? 'markers' : g) + '…')
+      }
+      let next = orig
+      for (const name of listNames) {
+        next = await addGene(next, name, { signal: ac.signal })
+        if (id !== lastGene.current || activePaper.current !== 'study') return
+      }
+      geneAbort.current = null
+      N((cur) => (cur.startsWith('Loading ') ? '' : cur))
+      All((a) =>
+        a.map((d) =>
+          d.id === orig.id ? listNames.reduce((acc, name) => mergeGene(acc, name), d) : d,
+        ),
+      )
+      if (Array.isArray(g)) {
+        choose(next, {
+          type: 'dots',
+          markers: listNames,
+          columns: [...next.fields.slice(0, 7), ...listNames],
+          measure: listNames[0],
+          gradient: 'Reds',
+        })
+      } else {
+        choose(next, {
+          gene: g,
+          color: 'gene',
+          measure: g,
+          labels: false,
+          columns: [...next.fields.slice(0, 7), g],
+        })
+      }
     } catch (e) {
+      if (e?.name === 'AbortError' || id !== lastGene.current || activePaper.current !== 'study')
+        return
+      geneAbort.current = null
       notify(e.message)
     }
   }
@@ -268,18 +358,25 @@ function App() {
       .then((d) => {
         d.paper = 'study'
         All((a) => [d, ...a])
-        if (!active.current && document.querySelector('.loading-study')) {
+        if (activePaper.current === 'study' && !active.current) {
           D(d)
-          C(defaults(d))
+          if (activeType.current !== 'paper') C(defaults(d))
         }
         L('')
       })
       .catch((e) => L(e.message))
     const key = (e) => {
       if (e.key === 'Escape') {
-        MenuState('')
+        MenuState((cur) => {
+          if (cur === 'paper') paperBtn.current?.focus()
+          if (cur === 'export') exportBtn.current?.focus()
+          return ''
+        })
         Full(false)
-        Mobile(false)
+        Mobile((cur) => {
+          if (cur) openNavBtn.current?.focus()
+          return false
+        })
       }
     }
     const click = (e) => {
@@ -288,10 +385,14 @@ function App() {
     window.addEventListener('keydown', key)
     document.addEventListener('pointerdown', click)
     return () => {
+      clearTimeout(toastTimer.current)
       window.removeEventListener('keydown', key)
       document.removeEventListener('pointerdown', click)
     }
   }, [])
+  useEffect(() => {
+    if (mobile) closeNavBtn.current?.focus()
+  }, [mobile])
   useEffect(() => {
     document.title = 'CellScope · ' + page
     window.scrollTo(0, 0)
@@ -302,7 +403,8 @@ function App() {
     if (['png', 'svg'].includes(kind)) saveChart(kind, file)
     if (kind === 'table') csv(file, v.rows, c.columns)
     if (kind === 'stats') csv(file + '-summary', v.stats, Object.keys(v.stats[0] || {}))
-    if (kind === 'json')
+    if (kind === 'json') {
+      const shownCount = pub ? v.rows.filter((r) => Number.isFinite(r.Value)).length : v.rows.length
       saveFile(
         file + '.json',
         JSON.stringify(
@@ -319,14 +421,28 @@ function App() {
                     includeTags: ds.meta.includeTags,
                   }
                 : undefined,
+            columnTypes:
+              !pub && ds?.schema
+                ? ds.schema.map((s) => ({
+                    field: s.field,
+                    type: s.type,
+                    role: s.role,
+                    ...(s.overridden ? { overridden: true } : {}),
+                    ...(s.ambiguous ? { note: s.reason } : {}),
+                  }))
+                : undefined,
             settings: c,
-            observations: v.rows.length,
+            observations: shownCount,
+            totalObservations: v.scope?.total ?? shownCount,
+            shownGroups: v.groups.length,
+            scope: v.scope || undefined,
           },
           null,
           2,
         ),
         'application/json',
       )
+    }
   }
   const current = built ? 'Psoriasis resolution' : paper.title
   const caption = pub
@@ -338,7 +454,12 @@ function App() {
       : ds?.name
   const toggle = (k) => MenuState(menu === k ? '' : k)
   const navbutton = ([n, Icon]) => (
-    <button key={n} onClick={() => go(n)} className={page === n ? 'active' : ''}>
+    <button
+      key={n}
+      onClick={() => go(n)}
+      aria-current={page === n ? 'page' : undefined}
+      className={page === n ? 'active' : ''}
+    >
       <Icon />
       {n}
     </button>
@@ -351,9 +472,65 @@ function App() {
         ? ds?.umap
         : k === 'qc'
           ? ds?.qc
-          : k === 'bars' || ds?.numbers.length,
+          : k === 'bars'
+            ? Boolean(ds)
+            : Boolean(ds?.numbers.length),
   )
   const scatter = ['umap', 'qc', 'scatter'].includes(c.type)
+  const scope = v.scope
+  const shownCount = pub ? v.rows.filter((r) => r.Value != null).length : v.rows.length
+  const unitWord = pub
+    ? shownCount === 1
+      ? 'value'
+      : 'values'
+    : ds?.meta || ds?.umap
+      ? shownCount === 1
+        ? 'cell'
+        : 'cells'
+      : shownCount === 1
+        ? 'row'
+        : 'rows'
+  const unitPlural = pub ? 'values' : ds?.meta || ds?.umap ? 'cells' : 'rows'
+  const groupWord =
+    pub || c.group !== 'cluster' || c.type === 'qc'
+      ? v.groups.length === 1
+        ? 'group'
+        : 'groups'
+      : v.groups.length === 1
+        ? 'cluster'
+        : 'clusters'
+  const exclusionReasons = []
+  if (scope && !pub) {
+    if (scope.excludedMt > 0) exclusionReasons.push(num(scope.excludedMt) + ' above MT cutoff')
+    if (scope.missingQcMt > 0)
+      exclusionReasons.push(num(scope.missingQcMt) + ' missing ' + disp(c.qcY))
+    if (scope.excludedGeneWindow > 0)
+      exclusionReasons.push(num(scope.excludedGeneWindow) + ' outside gene window')
+    if (scope.missingGeneCount > 0)
+      exclusionReasons.push(num(scope.missingGeneCount) + ' missing ' + disp(c.qcX))
+    if (scope.excludedFeature > 0)
+      exclusionReasons.push(num(scope.excludedFeature) + ' outside ' + disp(c.filter))
+    if (scope.missingFeature > 0)
+      exclusionReasons.push(num(scope.missingFeature) + ' missing ' + disp(c.filter))
+    if (scope.missingCoords > 0)
+      exclusionReasons.push(
+        num(scope.missingCoords) +
+          ' missing ' +
+          (scope.missingCoordFields.map(disp).join(' / ') || 'coordinates') +
+          (c.type === 'qc' ? ' — unknown QC not plotted' : ' — not plotted'),
+      )
+    if (scope.excludedGroups > 0)
+      exclusionReasons.push(
+        num(scope.excludedGroups) +
+          ' hidden by ' +
+          (c.type === 'qc' ? 'QC status' : c.group === 'cluster' ? 'cluster' : 'group') +
+          ' selection',
+      )
+  }
+  const showFilterBar = Boolean(
+    scope && (scope.userFilters.length > 0 || scope.missingCoords > 0),
+  )
+  const canRemoveQc = !pub && !ds?.meta && c.qcFilter && c.type !== 'qc'
   return (
     <div className={'app ' + (full ? 'full ' : '') + (built && !ds ? 'loading-study' : '')}>
       {mobile && <div className="cover" onClick={() => Mobile(false)} />}
@@ -365,7 +542,15 @@ function App() {
             ))}
           </div>
           CellScope
-          <button aria-label="Close menu" className="hamb" onClick={() => Mobile(false)}>
+          <button
+            ref={closeNavBtn}
+            aria-label="Close menu"
+            className="hamb"
+            onClick={() => {
+              Mobile(false)
+              openNavBtn.current?.focus()
+            }}
+          >
             <X />
           </button>
         </div>
@@ -377,11 +562,22 @@ function App() {
       </nav>
       <main>
         <header className="top">
-          <button aria-label="Open navigation" className="hamb" onClick={() => Mobile(true)}>
+          <button
+            ref={openNavBtn}
+            aria-label="Open navigation"
+            className="hamb"
+            onClick={() => Mobile(true)}
+          >
             <Menu />
           </button>
           <div className="paperSelect" data-pop>
-            <button title={paper.title} onClick={() => toggle('paper')}>
+            <button
+              ref={paperBtn}
+              title={paper.title}
+              aria-expanded={menu === 'paper'}
+              aria-haspopup="menu"
+              onClick={() => toggle('paper')}
+            >
               <BookOpen />
               <span>{current}</span>
               <ChevronDown />
@@ -419,8 +615,11 @@ function App() {
             {studio && (ds || pub) && (
               <div data-pop className="export">
                 <button
+                  ref={exportBtn}
                   className="btn primary"
                   aria-label="Export"
+                  aria-expanded={menu === 'export'}
+                  aria-haspopup="menu"
                   onClick={() => toggle('export')}
                 >
                   <Download />
@@ -466,7 +665,12 @@ function App() {
               {(ds || pub) && (
                 <div className="tabs">
                   {tabIcons.map(([t, I]) => (
-                    <button key={t} className={t === mode ? 'on' : ''} onClick={() => M(t)}>
+                    <button
+                      key={t}
+                      aria-pressed={t === mode}
+                      className={t === mode ? 'on' : ''}
+                      onClick={() => M(t)}
+                    >
                       <I />
                       {t}
                     </button>
@@ -528,9 +732,9 @@ function App() {
                   {mode === 'Plot' ? (
                     <Chart view={v} c={c} p={p} controls={controls} />
                   ) : mode === 'Table' ? (
-                    <Table key={p.id + c.type} rows={v.rows} fields={c.columns} />
+                    <Table key={(ds?.id || '') + p.id + c.type} rows={v.rows} fields={c.columns} />
                   ) : (
-                    <Stats key={p.id + c.type} v={v} c={c} p={p} />
+                    <Stats key={(ds?.id || '') + p.id + c.type} v={v} c={c} p={p} />
                   )}
                   {pub && (
                     <details className="method" open>
@@ -543,16 +747,46 @@ function App() {
                       <Credit />
                     </details>
                   )}
+                  {showFilterBar && (
+                    <div className="filterBar" role="status">
+                      <span>
+                        Showing {num(scope.shown)} of {num(scope.total)} {unitPlural}
+                        {scope.userFilters.length ? ' · ' + scope.userFilters.join(' · ') : ''}
+                        {exclusionReasons.length ? ' · ' + exclusionReasons.join(', ') : ''}
+                      </span>
+                      <div className="filterActions">
+                        {canRemoveQc && (
+                          <button type="button" onClick={() => update({ qcFilter: false })}>
+                            Remove QC filter
+                          </button>
+                        )}
+                        {scope.userFilters.length > (canRemoveQc ? 1 : 0) && (
+                          <button type="button" onClick={clearFilters}>
+                            Clear filters
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
                   <footer className="foot">
                     <span>
                       <i />
-                      {num(pub ? v.rows.filter((r) => r.Value != null).length : v.rows.length)}{' '}
-                      {pub ? 'values' : ds.meta || ds.umap ? 'cells' : 'rows'}
+                      {num(shownCount)} {unitWord}
                     </span>
                     <span>
-                      {num(v.groups.length)}{' '}
-                      {pub || c.group !== 'cluster' || c.type === 'qc' ? 'groups' : 'clusters'}
+                      {num(v.groups.length)} {groupWord}
                     </span>
+                    {scope && scope.excludedTotal > 0 && (
+                      <span className="denom">
+                        {!pub && scope.analysisExcluded > 0
+                          ? 'of ' +
+                            num(scope.total) +
+                            ' candidates · ' +
+                            num(scope.analysisExcluded) +
+                            (ds?.id === 'data' ? ' P4 QC excluded' : ' Seurat QC excluded')
+                          : 'of ' + num(scope.total)}
+                      </span>
+                    )}
                     <button
                       onClick={() => {
                         if (mode === 'Plot' && scatter) controls.current?.(0)
@@ -564,7 +798,7 @@ function App() {
                   </footer>
                 </section>
                 <Settings
-                  key={c.type + mode}
+                  key={(ds?.id || '') + c.type + mode}
                   {...{
                     c,
                     update,
@@ -573,6 +807,7 @@ function App() {
                     ds,
                     p,
                     reset,
+                    clearFilters,
                     onPanel,
                     gene,
                     tableCols: c.columns,

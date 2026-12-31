@@ -11,7 +11,17 @@ import {
   Search,
   ArrowUpRight,
 } from 'lucide-react'
-import { palettes, disp, tidy, num, paired, repeated, gradients, localFigure, csv } from './data'
+import {
+  palettes,
+  disp,
+  tidy,
+  num,
+  pairedDetail,
+  repeatedDetail,
+  gradients,
+  localFigure,
+  csv,
+} from './data'
 import panels from './panels.json'
 export function Select({ label, value, options, change, children, disabled = false }) {
   return (
@@ -65,7 +75,8 @@ export function Fold({ name, children, open = true }) {
 const toggle = (xs, x) => (xs.includes(x) ? xs.filter((k) => k !== x) : [...xs, x])
 export function Gene({ ds, select, current, prompt = 'Find a gene' }) {
   const [q, Q] = useState(''),
-    [focused, F] = useState(false)
+    [focused, F] = useState(false),
+    [hi, setHi] = useState(null)
   const items = useMemo(() => {
     const words = ds.genes || ds.numbers,
       term = q.trim().toUpperCase()
@@ -80,8 +91,17 @@ export function Gene({ ds, select, current, prompt = 'Find a gene' }) {
           )
           .slice(0, 12)
   }, [q, ds])
+  const exactIdx = useMemo(() => {
+    const term = q.trim().toUpperCase()
+    return term ? items.findIndex((x) => x.toUpperCase() === term) : -1
+  }, [items, q])
+  const activeIdx = hi != null && hi < items.length ? hi : exactIdx >= 0 ? exactIdx : 0
+  useEffect(() => {
+    setHi(null)
+  }, [q, ds])
   const choose = (g) => {
     Q('')
+    setHi(null)
     F(false)
     select(g)
   }
@@ -94,22 +114,46 @@ export function Gene({ ds, select, current, prompt = 'Find a gene' }) {
         value={q}
         onChange={(e) => {
           Q(e.target.value)
+          setHi(null)
           F(true)
         }}
         onFocus={() => F(true)}
         onBlur={() => setTimeout(() => F(false), 150)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && items.length) {
-            choose(items.find((x) => x.toUpperCase() === q.trim().toUpperCase()) || items[0])
+          if (e.key === 'ArrowDown' && items.length) {
+            e.preventDefault()
+            F(true)
+            setHi((i) => {
+              const base = i != null && i < items.length ? i : exactIdx >= 0 ? exactIdx : 0
+              return (base + 1) % items.length
+            })
+          } else if (e.key === 'ArrowUp' && items.length) {
+            e.preventDefault()
+            F(true)
+            setHi((i) => {
+              const base = i != null && i < items.length ? i : exactIdx >= 0 ? exactIdx : 0
+              return (base - 1 + items.length) % items.length
+            })
+          } else if (e.key === 'Enter' && items.length) {
+            e.preventDefault()
+            choose(items[activeIdx])
             e.target.blur()
+          } else if (e.key === 'Escape') {
+            F(false)
           }
-          if (e.key === 'Escape') F(false)
         }}
       />
       {focused && (
         <div className="menu">
-          {items.map((g) => (
-            <button key={g} onMouseDown={(e) => e.preventDefault()} onClick={() => choose(g)}>
+          {items.map((g, idx) => (
+            <button
+              type="button"
+              key={g}
+              className={idx === activeIdx ? 'hi' : ''}
+              onMouseDown={(e) => e.preventDefault()}
+              onMouseEnter={() => setHi(idx)}
+              onClick={() => choose(g)}
+            >
               {g}
             </button>
           ))}
@@ -138,12 +182,32 @@ export function Settings({
   ds,
   p,
   reset,
+  clearFilters,
   onPanel,
   gene,
   tableCols,
   setCols,
 }) {
   const [pal, openPal] = useState(false)
+  const palRef = useRef(null)
+  useEffect(() => {
+    if (!pal) return
+    const onDown = (e) => {
+      if (!palRef.current?.contains(e.target)) openPal(false)
+    }
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        openPal(false)
+        palRef.current?.querySelector('button')?.focus()
+      }
+    }
+    document.addEventListener('pointerdown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [pal])
   const paper = c.type === 'paper',
     qc = c.type === 'qc',
     umap = c.type === 'umap',
@@ -162,7 +226,7 @@ export function Settings({
   const check = (key, label) => (
     <CheckBox label={label} checked={c[key]} onChange={(x) => u({ [key]: x })} />
   )
-  const range = (key, label, min, max, step) => (
+  const range = (key, label, min, max, step, disabled = false) => (
     <div className="slide">
       <span>{label}</span>
       <div>
@@ -172,6 +236,7 @@ export function Settings({
           min={min}
           max={max}
           step={step}
+          disabled={disabled}
           value={c[key]}
           onChange={(e) => u({ [key]: +e.target.value })}
           style={{ '--p': ((c[key] - min) / (max - min)) * 100 + '%' }}
@@ -208,9 +273,10 @@ export function Settings({
     dots || ((umap || scatter) && c.color !== 'group') ? (
       sel('Palette', 'gradient', Object.keys(gradients))
     ) : (
-      <div className="pal">
+      <div className="pal" ref={palRef}>
         <span>Palette</span>
         <button
+          type="button"
           className="swatches"
           aria-expanded={pal}
           aria-label="Palette"
@@ -225,6 +291,7 @@ export function Settings({
           <div className="menu">
             {Object.entries(palettes).map(([name, cols]) => (
               <button
+                type="button"
                 key={name}
                 onClick={() => {
                   u({ palette: name })
@@ -246,9 +313,13 @@ export function Settings({
   const fieldsBox = (keys, chosen, change, color = false, invert = false) => (
     <>
       <div className="all">
-        <button onClick={() => change(invert ? [] : keys)}>All</button>
+        <button type="button" onClick={() => change(invert ? [] : keys)}>
+          All
+        </button>
         <b />
-        <button onClick={() => change(invert ? keys : [])}>None</button>
+        <button type="button" onClick={() => change(invert ? keys : [])}>
+          None
+        </button>
       </div>
       <div
         className={
@@ -272,12 +343,16 @@ export function Settings({
       </div>
     </>
   )
+  const activeFilterCount = v.scope?.userFilters?.length || 0
+  const qcSum = v.scope?.qcSummary
+  const ambiguousCols = !paper && !ds?.meta ? ds?.schema?.filter((s) => s.ambiguous || s.overridden) || [] : []
   return (
     <aside className="settings panel">
       <div className="settingsTitle">
         <SlidersHorizontal size={20} />
         {mode} settings
         <button
+          type="button"
           className="plain"
           title="Reset settings"
           aria-label="Reset settings"
@@ -327,7 +402,11 @@ export function Settings({
                 {num(v.groups.find((g) => g.name === 'Pass')?.rows.length || 0)} pass ·{' '}
                 {num(v.groups.find((g) => g.name === 'Above cutoff')?.rows.length || 0)} above
                 cutoff
+                {v.scope?.missingCoords > 0
+                  ? ' · ' + num(v.scope.missingCoords) + ' missing QC (not plotted)'
+                  : ''}
               </p>
+              {!ds.meta && check('qcFilter', 'Apply cutoff to other plots')}
               {plot && check('threshold', 'Show cutoff line')}
             </>
           )}
@@ -343,6 +422,7 @@ export function Settings({
                   <Gene ds={ds} current={c.gene} select={(g) => gene(g, 'gene')} />
                   <p className="note">
                     {c.gene} · {num(v.rows.filter((r) => r[c.gene] > 0).length)} positive
+                    {v.scope?.missingColor > 0 ? ' · ' + num(v.scope.missingColor) + ' missing' : ''}
                     {ds.meta ? ' · log-normalized' : ''}
                   </p>
                 </>
@@ -409,8 +489,12 @@ export function Settings({
           {plot && qc && (
             <p className="note">
               {ds.meta
-                ? 'The cutoff filters a fixed embedding. Use the local edition to refit from 10x data.'
-                : 'This cutoff filters the imported observations.'}{' '}
+                ? 'The cutoff inspects the P4 candidates; the fixed embedding retains only cells at or below ' +
+                  ds.meta.maxMitoPercent +
+                  '%. Use the local edition to refit from 10x data.'
+                : c.qcFilter
+                  ? 'Cutoff is also active on other plots. Rows with missing QC values are excluded rather than passed.'
+                  : 'This view previews the cutoff on plottable rows. Turn on "Apply cutoff to other plots" to filter other views.'}{' '}
               {ds.meta?.includeTags && ds.meta.nonRnaFeatures > 0
                 ? 'Counts include ' + ds.meta.nonRnaFeatures + ' non-RNA features.'
                 : ''}
@@ -464,23 +548,78 @@ export function Settings({
         </Fold>
       )}
       {!paper && (
-        <Fold name="Filters" open={false}>
+        <Fold
+          name={activeFilterCount ? 'Filters · ' + activeFilterCount + ' active' : 'Filters'}
+          open={false}
+        >
           {umap && ds.meta && sel('Group by', 'group', ['@', ...ds.groupable], { hidden: [] })}
           {ds.qc && (
             <>
               <span>Detected genes</span>
               {pair('lo', 'hi')}
+              {!qc && !ds.meta && check('qcFilter', 'Filter by mitochondrial cutoff')}
               {!qc &&
-                range('mt', 'Max mitochondrial RNA (%)', 0, ds.meta?.maxMitoPercent || 100, 0.5)}
+                range(
+                  'mt',
+                  'Max mitochondrial RNA (%)',
+                  0,
+                  ds.meta?.maxMitoPercent || 100,
+                  0.5,
+                  !ds.meta && !c.qcFilter,
+                )}
+              {!qc && !ds.meta && qcSum && (
+                <p className="note">
+                  {c.qcFilter
+                    ? 'Active: keeping rows with measured ' +
+                      disp(c.qcY) +
+                      ' ≤ ' +
+                      num(c.mt) +
+                      '% (' +
+                      num(qcSum.pass) +
+                      ' pass, ' +
+                      num(qcSum.above) +
+                      ' above' +
+                      (qcSum.missingMt ? ', ' + num(qcSum.missingMt) + ' missing excluded' : '') +
+                      ').'
+                    : 'Optional QC filter is off (' +
+                      num(qcSum.pass) +
+                      ' ≤ ' +
+                      num(c.mt) +
+                      '%, ' +
+                      num(qcSum.above) +
+                      ' above' +
+                      (qcSum.missingMt ? ', ' + num(qcSum.missingMt) + ' missing' : '') +
+                      '). Missing QC is never treated as a pass when enabled.'}
+                </p>
+              )}
             </>
           )}
           {fields.length > 0 &&
             sel('Feature', 'filter', [['', 'No filter'], ...fields], { min: '', max: '' })}
           {c.filter && pair('min', 'max')}
+          {activeFilterCount > 0 && (
+            <button type="button" className="btn" onClick={clearFilters}>
+              Clear display filters
+            </button>
+          )}
           {ds.meta && (
             <p className="note">
-              The existing coordinates cover only the cells retained at {ds.meta.maxMitoPercent}%
-              mitochondrial counts. Reimport to expand this range.
+              Pre-applied Seurat analysis: {num(ds.meta.minGenes)}–{num(ds.meta.maxGenes)} features
+              and MT ≤ {ds.meta.maxMitoPercent}% retained {num(ds.meta.cells)} of{' '}
+              {num(ds.rows.length)} candidates. Display filters narrow the shown cells without
+              refitting coordinates.
+            </p>
+          )}
+          {ambiguousCols.length > 0 && (
+            <p className="note">
+              Column assumptions:{' '}
+              {ambiguousCols
+                .map(
+                  (s) =>
+                    s.field + ' (' + (s.overridden ? 'set to ' + s.type : s.reason) + ')',
+                )
+                .join('; ')}
+              .
             </p>
           )}
         </Fold>
@@ -532,15 +671,19 @@ export function Table({ rows, fields }) {
       : rows
     const [k, d] = sort
     return k
-      ? [...filtered].sort((a, b) =>
-          a[k] == null
-            ? b[k] == null
-              ? 0
-              : 1
-            : b[k] == null
-              ? -1
-              : (a[k] > b[k] ? 1 : a[k] < b[k] ? -1 : 0) * d,
-        )
+      ? [...filtered].sort((a, b) => {
+          const av = a[k],
+            bv = b[k]
+          if (av == null) return bv == null ? 0 : 1
+          if (bv == null) return -1
+          if (typeof av === 'number' && typeof bv === 'number')
+            return (av > bv ? 1 : av < bv ? -1 : 0) * d
+          const as = String(av),
+            bs = String(bv)
+          const cmp =
+            as.localeCompare(bs, 'en', { numeric: true }) || (as < bs ? -1 : as > bs ? 1 : 0)
+          return cmp * d
+        })
       : filtered
   }, [rows, fields, q, sort])
   const n = Math.max(1, Math.ceil(all.length / 50)),
@@ -559,11 +702,11 @@ export function Table({ rows, fields }) {
           }}
         />
         <small>{num(all.length)} rows</small>
-        <button disabled={!i} onClick={() => P(i - 1)} aria-label="Previous page">
+        <button type="button" disabled={!i} onClick={() => P(i - 1)} aria-label="Previous page">
           <ChevronLeft />
         </button>
         {i + 1} / {n}
-        <button disabled={i === n - 1} onClick={() => P(i + 1)} aria-label="Next page">
+        <button type="button" disabled={i === n - 1} onClick={() => P(i + 1)} aria-label="Next page">
           <ChevronRight />
         </button>
       </div>
@@ -573,8 +716,14 @@ export function Table({ rows, fields }) {
             <thead>
               <tr>
                 {fields.map((k) => (
-                  <th key={k}>
+                  <th
+                    key={k}
+                    aria-sort={
+                      sort[0] === k ? (sort[1] > 0 ? 'ascending' : 'descending') : 'none'
+                    }
+                  >
                     <button
+                      type="button"
                       onClick={() => {
                         S([k, sort[0] === k ? -sort[1] : 1])
                         P(0)
@@ -588,17 +737,25 @@ export function Table({ rows, fields }) {
               </tr>
             </thead>
             <tbody>
-              {all.slice(i * 50, i * 50 + 50).map((r, j) => (
-                <tr key={j}>
-                  {fields.map((k) => (
-                    <td key={k}>{tidy(r[k])}</td>
-                  ))}
+              {all.length ? (
+                all.slice(i * 50, i * 50 + 50).map((r, j) => (
+                  <tr key={j}>
+                    {fields.map((k) => (
+                      <td key={k}>{tidy(r[k])}</td>
+                    ))}
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={fields.length} className="emptyCell">
+                    {q ? 'No rows match "' + q + '".' : 'No observations in the current selection.'}
+                  </td>
                 </tr>
-              ))}
+              )}
             </tbody>
           </table>
         ) : (
-          <p>Select columns in Table settings.</p>
+          <p className="emptyNote">Select columns in Table settings.</p>
         )}
       </div>
     </div>
@@ -611,12 +768,15 @@ export function Stats({ v, c, p }) {
     [a, A] = useState(0),
     [b, B] = useState(1)
   const opt = v.gr?.map((g) => [g.i, g.name]) || []
-  const result =
+  const effA = v.gr?.some((g) => g.i === a) ? a : ''
+  const effB = v.gr?.some((g) => g.i === b) ? b : ''
+  const detail =
     test === 'repeated'
-      ? repeated(v.series, v.gr)
-      : valid && a !== b && v.gr.some((g) => g.i === a) && v.gr.some((g) => g.i === b)
-        ? paired(p, v.series, a, b)
+      ? repeatedDetail(v.series, v.gr)
+      : valid
+        ? pairedDetail(p, v.series, effA, effB)
         : null
+  const result = detail?.result || null
   const fields = Object.keys(v.stats[0] || {})
   return (
     <div className="stats">
@@ -639,12 +799,12 @@ export function Stats({ v, c, p }) {
               <Select
                 label="From"
                 options={[['', 'Select'], ...opt]}
-                value={a}
+                value={effA}
                 change={(x) => A(x === '' ? '' : +x)}
               />
               <Select
                 label="To"
-                value={b}
+                value={effB}
                 options={[['', 'Select'], ...opt]}
                 change={(x) => B(x === '' ? '' : +x)}
               />
@@ -666,14 +826,15 @@ export function Stats({ v, c, p }) {
                 ))}
               </dl>
               <button
+                type="button"
                 className="btn"
                 onClick={() =>
                   csv(
                     'Fig-' + p.id + '-' + test,
                     [
                       {
-                        From: test === 'paired' ? p.groups[a] : 'All selected',
-                        To: test === 'paired' ? p.groups[b] : v.gr.map((g) => g.name).join(', '),
+                        From: test === 'paired' ? p.groups[effA] : 'All selected',
+                        To: test === 'paired' ? p.groups[effB] : v.gr.map((g) => g.name).join(', '),
                         ...result,
                       },
                     ],
@@ -686,8 +847,8 @@ export function Stats({ v, c, p }) {
             </>
           ) : (
             <p>
-              Select two distinct included conditions and at least two complete patient pairs with
-              variable changes.
+              {detail?.message ||
+                'Select two distinct included conditions and at least two complete patient pairs with variable changes.'}
             </p>
           )}
           {test === 'repeated' ? (
@@ -722,7 +883,14 @@ export function Stats({ v, c, p }) {
           <p className="note">
             {paper
               ? 'N counts numeric entries. Percent positive counts values above zero.'
-              : 'Rows count all selected observations. N counts nonmissing measurements. Individual cells from a single sample are not independent patients.'}
+              : 'Rows count all selected observations (' +
+                num(v.rows.length) +
+                (v.scope && v.scope.total > v.rows.length ? ' of ' + num(v.scope.total) : '') +
+                '). N counts nonmissing measurements' +
+                (v.scope?.missingMetric
+                  ? ' (' + num(v.scope.missingMetric) + ' missing ' + disp(v.metric) + ')'
+                  : '') +
+                '. Individual cells from a single sample are not independent patients.'}
           </p>
         </>
       )}

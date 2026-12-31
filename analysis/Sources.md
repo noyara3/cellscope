@@ -18,11 +18,23 @@ The 23 worksheets were reorganized into 35 selectable views in `panels.json`. Gr
 
 | Panel | Workbook values | Caption |
 |---|---|---|
-| 6A | 19 non-lesional baseline values | 20 patients in this group |
-| 6B | 7 placebo pairs and 6 ixekizumab pairs | 6 placebo and 7 ixekizumab patients |
-| S6C | 7 healthy, 14 lesional and 9 non-lesional measurements | 3, 7 and 7 subjects, respectively |
+| 6A | 19 non-lesional baseline values | 20 patients in this group. GEO GSE51440 also lists 20, so the workbook has one fewer |
+| 6B | 7 placebo pairs and 6 ixekizumab pairs | 6 placebo and 7 ixekizumab patients. The printed plot and GEO GSE31652 agree with the workbook, so the caption appears to have the counts swapped |
+| S6C | 7 healthy, 14 lesional and 9 non-lesional measurements | 3, 7 and 7 subjects, respectively. The printed plot shows one point per subject |
 
-The extraction preserves the source workbook and flags these differences. The measurements in S6C cannot be assigned to subjects from the workbook alone.
+The extraction preserves the source workbook and flags these differences. The measurements in S6C cannot be assigned to subjects from the workbook alone. They may be replicate sections averaged for the printed plot. That explanation is an inference.
+
+### Difference between the workbook and the printed Figure 6D
+
+The points in the article PDF were measured at 600 dpi against the printed axis. The other point plots measured the same way (5C lesional time points, 6A, 6B and 6C) match the workbook within about 0.4 units. Figure 6D does not.
+
+| Condition | Workbook (%) | Printed plot, measured (%) |
+|---|---|---|
+| L Day 0 | 89.0, 75.7, 58.6 | 85.6, 76.4, 58.6 |
+| L Day 14 | 73.8, 53.6, 50.4 | 73.8, 60.7, 50.4 |
+| NL Day 0 | 26.9, 14.6, 4.9 | 25.0, 15.7, 4.8 |
+
+The workbook means are 74.5, 59.3 and 15.5. The printed points average about 73.5, 61.6 and 15.2. The direction of change is the same. CellScope shows the workbook values. Only the authors can explain the difference.
 
 ## Reproducibility
 

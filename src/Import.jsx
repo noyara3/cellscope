@@ -1,19 +1,31 @@
-import React, { useState, useRef } from 'react'
+import React, { useState, useRef, useEffect, useMemo } from 'react'
 import { X, Upload, FileText, Table2, Dna, Download } from 'lucide-react'
 import { parsePaper } from './papers'
 import { CheckBox, Select } from './Controls'
-import { parseTable, fromText, loadMatrix, study } from './data'
+import { parseTable, inspectTable, parseCSVRows, fromText, loadMatrix, study } from './data'
 import { gunzipSync } from 'fflate'
 const localServer =
   location.protocol === 'http:' &&
   ['localhost', '127.0.0.1'].includes(location.hostname) &&
   location.pathname === '/'
+const PREVIEW_MAX_BYTES = 8 * 1024 * 1024
 async function request(path, method = 'GET', body) {
   if (!localServer) throw Error('Raw 10x data requires the local edition of CellScope.')
   const r = await fetch(path, { method, body, redirect: 'error' })
   const j = await r.json()
   if (!r.ok) throw Error(j.error || 'The local server could not read these files.')
   return j
+}
+async function readTableFile(file, sheet) {
+  if (/\.xlsx$/i.test(file.name)) {
+    const read = (await import('read-excel-file')).default
+    const rows = await read(file, { sheet: sheet || 1 })
+    return { rows, typed: true }
+  }
+  const text = /\.gz$/i.test(file.name)
+    ? new TextDecoder().decode(gunzipSync(new Uint8Array(await file.arrayBuffer())))
+    : await file.text()
+  return { rows: parseCSVRows(text), typed: false }
 }
 export function Import({ tab, close, onPaper, onData, active }) {
   const [kind, K] = useState(tab),
@@ -23,24 +35,144 @@ export function Import({ tab, close, onPaper, onData, active }) {
   const [file, F] = useState(),
     [sheets, S] = useState([]),
     [sheet, change] = useState(''),
-    [tags, T] = useState(false)
+    [tags, T] = useState(false),
+    [preview, setPreview] = useState(null),
+    [overrides, setOverrides] = useState({})
   const job = useRef(''),
-    abort = useRef(false)
+    abort = useRef(false),
+    pickSeq = useRef(0),
+    dialogRef = useRef(null),
+    busyRef = useRef(false),
+    closeRef = useRef(close)
+  busyRef.current = !!busy
+  closeRef.current = close
+
+  useEffect(() => {
+    const prev = document.activeElement
+    dialogRef.current?.focus()
+    const onKey = (e) => {
+      if (e.key === 'Escape' && !busyRef.current) {
+        e.preventDefault()
+        e.stopPropagation()
+        closeRef.current()
+        return
+      }
+      if (e.key === 'Tab' && dialogRef.current) {
+        const focusable = Array.from(
+          dialogRef.current.querySelectorAll(
+            'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])',
+          ),
+        ).filter((el) => el.offsetParent !== null)
+        if (!focusable.length) return
+        const first = focusable[0],
+          last = focusable[focusable.length - 1]
+        if (e.shiftKey && (document.activeElement === first || document.activeElement === dialogRef.current)) {
+          e.preventDefault()
+          last.focus()
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault()
+          first.focus()
+        }
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      if (prev && typeof prev.focus === 'function') prev.focus()
+    }
+  }, [])
+
+  useEffect(
+    () => () => {
+      pickSeq.current++
+    },
+    [],
+  )
+
+  function switchTab(t) {
+    pickSeq.current++
+    K(t)
+    E('')
+    F(null)
+    S([])
+    change('')
+    setPreview(null)
+    setOverrides({})
+  }
+
+  async function inspectSelection(f, selectedSheet) {
+    const seq = ++pickSeq.current
+    setPreview(null)
+    setOverrides({})
+    if (!f || f.size > PREVIEW_MAX_BYTES) return
+    try {
+      const parsed = await readTableFile(f, selectedSheet)
+      if (seq !== pickSeq.current) return
+      const info = inspectTable(parsed.rows, { typed: parsed.typed })
+      if (seq !== pickSeq.current) return
+      setPreview({
+        file: f,
+        sheet: selectedSheet,
+        rows: parsed.rows,
+        typed: parsed.typed,
+        rowCount: info.rowCount,
+        schema: info.schema,
+      })
+    } catch {
+      // Quietly skip preview on empty sheets or unreadable selections; submit() reports errors.
+    }
+  }
+
   async function pick(f) {
     F(f)
     S([])
     change('')
     E('')
-    if (f && /\.xlsx$/i.test(f.name))
+    setPreview(null)
+    setOverrides({})
+    if (!f) {
+      pickSeq.current++
+      return
+    }
+    if (/\.xlsx$/i.test(f.name)) {
+      const seq = ++pickSeq.current
       try {
         const { readSheetNames } = await import('read-excel-file')
         const names = await readSheetNames(f)
+        if (seq !== pickSeq.current) return
         S(names)
         change(names[0])
+        inspectSelection(f, names[0])
       } catch {
-        E('Could not read the workbook. Save a rectangular sheet as CSV.')
+        if (seq === pickSeq.current)
+          E('Could not read the workbook. Save a rectangular sheet as CSV.')
       }
+    } else {
+      inspectSelection(f, '')
+    }
   }
+
+  function changeSheet(nextSheet) {
+    change(nextSheet)
+    E('')
+    if (file) inspectSelection(file, nextSheet)
+  }
+
+  const reviewedSchema = useMemo(() => {
+    if (!preview) return []
+    return preview.schema.map((col) => {
+      const req = overrides[col.field]
+      const type =
+        req === 'text' ? 'text' : req === 'number' && col.canBeNumber ? 'number' : col.inferredType
+      return { ...col, type, overridden: type !== col.inferredType }
+    })
+  }, [preview, overrides])
+
+  const ambiguousCols = useMemo(
+    () => reviewedSchema.filter((c) => c.ambiguous || c.overridden),
+    [reviewedSchema],
+  )
+
   async function submit(e) {
     e.preventDefault()
     if (!localServer && kind === '10x') return
@@ -74,15 +206,17 @@ export function Import({ tab, close, onPaper, onData, active }) {
       } else if (kind === 'Table') {
         if (!file) throw Error('Select a data file.')
         if (file.size > 100 * 1024 * 1024) throw Error('Use a processed table below 100 MB.')
-        if (/\.xlsx$/i.test(file.name)) {
-          const read = (await import('read-excel-file')).default
-          const rows = await read(file, { sheet: sheet || 1 })
-          onData(parseTable(rows, file.name + ' · ' + sheet))
+        const label = /\.xlsx$/i.test(file.name) ? file.name + ' · ' + sheet : file.name
+        if (preview && preview.file === file && (!/\.xlsx$/i.test(file.name) || preview.sheet === sheet)) {
+          onData(parseTable(preview.rows, label, { typed: preview.typed, overrides }))
+        } else if (/\.xlsx$/i.test(file.name)) {
+          const parsed = await readTableFile(file, sheet)
+          onData(parseTable(parsed.rows, label, { typed: true, overrides }))
         } else {
           const text = /\.gz$/i.test(file.name)
             ? new TextDecoder().decode(gunzipSync(new Uint8Array(await file.arrayBuffer())))
             : await file.text()
-          onData(fromText(text, file.name))
+          onData(fromText(text, label, { overrides }))
         }
       } else {
         const fields = new FormData()
@@ -133,6 +267,8 @@ export function Import({ tab, close, onPaper, onData, active }) {
     }
   }
   const disabled = !!busy
+  const numCount = reviewedSchema.filter((c) => c.type === 'number').length
+  const textCount = reviewedSchema.length - numCount
   return (
     <div
       className="shade"
@@ -140,10 +276,17 @@ export function Import({ tab, close, onPaper, onData, active }) {
         if (e.target === e.currentTarget && !disabled) close()
       }}
     >
-      <section role="dialog" aria-modal="true" aria-label="Import files" className="dialog">
+      <section
+        ref={dialogRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Import files"
+        className="dialog"
+      >
         <header>
           <h2>Import files</h2>
-          <button aria-label="Close import" disabled={disabled} onClick={close}>
+          <button type="button" aria-label="Close import" disabled={disabled} onClick={close}>
             <X />
           </button>
         </header>
@@ -154,15 +297,12 @@ export function Import({ tab, close, onPaper, onData, active }) {
             ['Paper', FileText],
           ].map(([t, Icon]) => (
             <button
+              type="button"
               key={t}
               disabled={disabled}
+              aria-pressed={kind === t}
               className={kind === t ? 'on' : ''}
-              onClick={() => {
-                K(t)
-                E('')
-                F(null)
-                S([])
-              }}
+              onClick={() => switchTab(t)}
             >
               <Icon />
               {t === '10x' ? '10x sample' : t}
@@ -200,7 +340,7 @@ export function Import({ tab, close, onPaper, onData, active }) {
                 <Download />
                 Download local edition
               </a>
-              <button className="btn" type="button" onClick={() => K('Table')}>
+              <button className="btn" type="button" onClick={() => switchTab('Table')}>
                 Import a table
               </button>
             </div>
@@ -224,11 +364,54 @@ export function Import({ tab, close, onPaper, onData, active }) {
                     />
                   </label>
                   {!!sheets.length && (
-                    <Select label="Sheet" options={sheets} value={sheet} change={change} />
+                    <Select label="Sheet" options={sheets} value={sheet} change={changeSheet} />
+                  )}
+                  {preview && (
+                    <details className="col-review">
+                      <summary>
+                        Review column types · {numCount} numeric, {textCount} text
+                        {ambiguousCols.length > 0 && (
+                          <span className="col-badge">
+                            {ambiguousCols.length} to review
+                          </span>
+                        )}
+                      </summary>
+                      <div className="col-list">
+                        {reviewedSchema.map((col) => (
+                          <div key={col.field} className={'col-row' + (col.ambiguous ? ' ambig' : '')}>
+                            <div className="col-meta">
+                              <strong>{col.field}</strong>
+                              <small>{col.reason}</small>
+                            </div>
+                            {col.canBeNumber ? (
+                              <select
+                                aria-label={'Column type for ' + col.field}
+                                value={col.type}
+                                onChange={(e) => {
+                                  const next = e.target.value
+                                  setOverrides((prev) => {
+                                    const copy = { ...prev }
+                                    if (next === col.inferredType) delete copy[col.field]
+                                    else copy[col.field] = next
+                                    return copy
+                                  })
+                                }}
+                              >
+                                <option value="text">Text / ID</option>
+                                <option value="number">Numeric</option>
+                              </select>
+                            ) : (
+                              <span className="col-fixed">Text</span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </details>
                   )}
                   <p className="note">
                     UMAP_1, UMAP_2 and cluster enable a cell map. Use nFeature_RNA and percent.mt
-                    (0–100) for quality control. Other numeric columns can be plotted directly.
+                    (0–100) for quality control. Identifier columns keep exact text, and custom
+                    tables show all rows until you enable QC filters.
                   </p>
                   <a href="data/cells.csv" download>
                     Download the example table
