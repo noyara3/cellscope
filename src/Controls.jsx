@@ -491,7 +491,7 @@ export function Settings({
               {ds.meta
                 ? 'The cutoff inspects the P4 candidates; the fixed embedding retains only cells at or below ' +
                   ds.meta.maxMitoPercent +
-                  '%. Use the local edition to refit from 10x data.'
+                  '%. The local edition, which runs on a computer, can refit from 10x data.'
                 : c.qcFilter
                   ? 'Cutoff is also active on other plots. Rows with missing QC values are excluded rather than passed.'
                   : 'This view previews the cutoff on plottable rows. Turn on "Apply cutoff to other plots" to filter other views.'}{' '}

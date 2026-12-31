@@ -10,7 +10,7 @@ import {
   ArrowRight,
   Database,
 } from 'lucide-react'
-import { article, geo, disp, num } from './data'
+import { article, geo, disp, num, phoneApp } from './data'
 import { searchRelated, pubmedURL } from './papers'
 import related from './related.json'
 import panels from './panels.json'
@@ -574,9 +574,11 @@ export function Reader(props) {
               <Upload />
               Import table
             </button>
-            <button className="btn" onClick={() => importFiles('10x')}>
-              10x sample
-            </button>
+            {!phoneApp && (
+              <button className="btn" onClick={() => importFiles('10x')}>
+                10x sample
+              </button>
+            )}
           </div>
           {datasets.map((d) => (
             <article key={d.id}>
@@ -687,8 +689,8 @@ export function Reader(props) {
               fit UMAP with seed 42. Zero counts can reflect limited detection.
             </p>
             <p>
-              View filters retain the fitted coordinates. Use the local edition to refit from raw
-              10x data. The article also assessed doublets and integrated multiple samples. The
+              View filters retain the fitted coordinates. The local edition, which runs on a computer,
+              can refit from raw 10x data. The article also assessed doublets and integrated multiple samples. The
               single-sample run does neither.
             </p>
           </Fold>
@@ -715,8 +717,8 @@ export function Reader(props) {
               import. Custom tables display all observations with valid plot coordinates until you
               enable QC or feature filters; when a QC cutoff is active, rows with missing QC values
               are excluded rather than treated as passing. Use numeric values for measures and up to
-              100 distinct values for categories. The local edition processes matching human 10x
-              files with Seurat. Closing its server removes the temporary analysis directory. Export
+              100 distinct values for categories. The local edition, which runs on a computer,
+              processes matching human 10x files with Seurat. Closing its server removes the temporary analysis directory. Export
               results early. Temporary files may expire after four hours of inactivity or when more
               samples are imported. Download the cell table to save the embedding and selected
               markers.

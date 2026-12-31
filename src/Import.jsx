@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useMemo } from 'react'
 import { X, Upload, FileText, Table2, Dna, Download } from 'lucide-react'
 import { parsePaper } from './papers'
 import { CheckBox, Select } from './Controls'
-import { parseTable, inspectTable, parseCSVRows, fromText, loadMatrix, study } from './data'
+import { parseTable, inspectTable, parseCSVRows, fromText, loadMatrix, study, phoneApp } from './data'
 import { gunzipSync } from 'fflate'
 const localServer =
   location.protocol === 'http:' &&
@@ -293,7 +293,7 @@ export function Import({ tab, close, onPaper, onData, active }) {
         <div className="tabs">
           {[
             ['Table', Table2],
-            ['10x', Dna],
+            ...(phoneApp ? [] : [['10x', Dna]]),
             ['Paper', FileText],
           ].map(([t, Icon]) => (
             <button
@@ -512,7 +512,7 @@ export function Import({ tab, close, onPaper, onData, active }) {
                   Cancel run
                 </button>
               ) : (
-                <small>{localServer ? 'Local session only' : 'Files stay in your browser'}</small>
+                <small>{localServer ? 'Local session only' : phoneApp ? 'Files stay on your iPhone' : 'Files stay in your browser'}</small>
               )}
               <button className="btn primary" disabled={disabled}>
                 <Upload />

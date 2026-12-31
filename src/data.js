@@ -2,6 +2,9 @@ import Papa from 'papaparse'
 import * as d3 from 'd3'
 import { gunzipSync } from 'fflate'
 import jstat from 'jstat'
+/** The iPhone app sets this flag before the page loads. It has no R, so it cannot process raw 10x files. */
+export const phoneApp =
+  typeof window !== 'undefined' && window.__psoriasisIOSBridgeInstalled === true
 export const article = 'https://pmc.ncbi.nlm.nih.gov/articles/PMC10828502/'
 export const geo = 'https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc='
 export const study = {
